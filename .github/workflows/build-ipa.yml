@@ -13,13 +13,40 @@ jobs:
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
-      - name: Unzip source
+      - name: Unzip source and fix Swift operator spacing
         run: |
           mkdir -p source
           unzip -o tyler-restock-ios.zip -d source
           find source -maxdepth 4 -print
+          python3 - <<'PY'
+          import pathlib, re
+          for p in pathlib.Path('source').rglob('*.swift'):
+              s = p.read_text()
+              orig = s
+              s = re.sub(r'\s*!=\s*', ' != ', s)
+              s = re.sub(r'\s*==\s*', ' == ', s)
+              s = re.sub(r'\s*>=\s*', ' >= ', s)
+              s = re.sub(r'\s*<=\s*', ' <= ', s)
+              s = re.sub(r'\s*\?\?\s*', ' ?? ', s)
+              s = re.sub(r'([A-Za-z0-9_\)\]"])\? (?=["\'])', r'\1 ? ', s)
+              s = re.sub(r'\b(if|while|return)!', r'\1 !', s)
+              s = s.replace('||!', '|| !').replace('&&!', '&& !')
+              s = re.sub(r'=\.(?=[A-Za-z])', '= .', s)
+              if s != orig:
+                  p.write_text(s)
+                  print('patched', p)
+          PY
       - name: Install XcodeGen
-        run: brew install xcodegen
+        run: |
+          if curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip && unzip -o /tmp/xcodegen.zip -d /tmp/xcodegen-dist; then
+            BIN=$(find /tmp/xcodegen-dist -name xcodegen -type f -print -quit)
+            echo "xcodegen bin: $BIN"
+            chmod +x "$BIN"
+            echo "$(dirname "$BIN")" >> "$GITHUB_PATH"
+            "$BIN" --version
+          else
+            brew install xcodegen
+          fi
       - name: Generate project and build unsigned IPA
         run: |
           set -euo pipefail
@@ -28,7 +55,6 @@ jobs:
           SRC_DIR=$(dirname "$PROJECT_YML")
           echo "Source dir: $SRC_DIR"
           cd "$SRC_DIR"
-          cat .github/workflows/build-ipa.yml 2>/dev/null || cat build-ipa.yml 2>/dev/null || true
           xcodegen generate
           ls -la
           PROJECT=$(find . -maxdepth 1 -name '*.xcodeproj' -print -quit)
