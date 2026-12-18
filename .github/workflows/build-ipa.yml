@@ -1,0 +1,52 @@
+name: Build unsigned IPA
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - 'tyler-restock-ios.zip'
+      - '.github/workflows/build-ipa.yml'
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Unzip source
+        run: |
+          mkdir -p source
+          unzip -o tyler-restock-ios.zip -d source
+          find source -maxdepth 4 -print
+      - name: Install XcodeGen
+        run: brew install xcodegen
+      - name: Generate project and build unsigned IPA
+        run: |
+          set -euo pipefail
+          PROJECT_YML=$(find source -name project.yml -print -quit)
+          if [ -z "$PROJECT_YML" ]; then echo "project.yml not found"; exit 1; fi
+          SRC_DIR=$(dirname "$PROJECT_YML")
+          echo "Source dir: $SRC_DIR"
+          cd "$SRC_DIR"
+          cat .github/workflows/build-ipa.yml 2>/dev/null || cat build-ipa.yml 2>/dev/null || true
+          xcodegen generate
+          ls -la
+          PROJECT=$(find . -maxdepth 1 -name '*.xcodeproj' -print -quit)
+          echo "Project: $PROJECT"
+          xcodebuild -list -project "$PROJECT"
+          SCHEME=$(xcodebuild -list -json -project "$PROJECT" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d['project']['schemes'][0])")
+          echo "Scheme: $SCHEME"
+          xcodebuild -project "$PROJECT" -scheme "$SCHEME" -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath "$GITHUB_WORKSPACE/DerivedData" CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY='' build
+          APP=$(find "$GITHUB_WORKSPACE/DerivedData/Build/Products" -name '*.app' -print -quit)
+          echo "App: $APP"
+          test -n "$APP"
+          mkdir -p "$GITHUB_WORKSPACE/Payload"
+          cp -R "$APP" "$GITHUB_WORKSPACE/Payload/"
+          cd "$GITHUB_WORKSPACE"
+          zip -r TylerRestock-unsigned.ipa Payload
+          ls -lh TylerRestock-unsigned.ipa
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TylerRestock-unsigned-ipa
+          path: TylerRestock-unsigned.ipa
+          if-no-files-found: error
