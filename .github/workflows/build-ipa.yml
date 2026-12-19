@@ -17,14 +17,21 @@ jobs:
           # alone never deletes stale files (AppState.swift, old
           # HistoryView.swift), which then get compiled and break the
           # build. Always start from an empty directory.
-          rm -rf source
+          rm -rf source DerivedData Payload TylerRestock-unsigned.ipa
           mkdir -p source
           unzip -o tyler-restock-ios.zip -d source
           find source -maxdepth 3 -print
+          # The fix script also prunes stale .swift residue, so even
+          # an old workflow that unzips over the committed source/
+          # tree cannot compile AppState.swift again.
+          python3 source/scripts/fix_swift_operators.py source/TylerRestock
           if find source -name 'AppState.swift' | grep -q .; then
             echo "Stale AppState.swift present after clean unzip"; exit 1
           fi
-          python3 source/scripts/fix_swift_operators.py source/TylerRestock
+          if grep -RInE 'AppState|HistoryItem|HistoryEntry' source/TylerRestock; then
+            echo "Stale AppState/History references present"; exit 1
+          fi
+          ls -1 source/TylerRestock/*.swift
       - name: Install XcodeGen
         run: |
           if curl -fsSL -o /tmp/xcodegen.zip https://github.com/yonaskolb/XcodeGen/releases/latest/download/xcodegen.zip && unzip -o /tmp/xcodegen.zip -d /tmp/xcodegen-dist; then
